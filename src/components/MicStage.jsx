@@ -10,7 +10,7 @@ export function MicIcon() {
   )
 }
 
-export function MicStage({ t, mic, onStart, onSubmit, error, failures, onDemo, disabled }) {
+export function MicStage({ t, mic, onStart, onSubmit, error, failures, onDemo, onType, disabled }) {
   const [typed, setTyped] = useState('')
   const [showTyped, setShowTyped] = useState(false)
   const listening = mic.status === 'listening'
@@ -44,7 +44,7 @@ export function MicStage({ t, mic, onStart, onSubmit, error, failures, onDemo, d
       )}
       <TranscriptBox t={t} transcript={mic.transcript} />
       <div className="button-row">
-        {!typing && <button className="secondary" onClick={() => { mic.cancel(); setShowTyped(true) }}>{t.typeInstead}</button>}
+        {!typing && <button className="secondary" onClick={() => { mic.cancel(); onType?.(); setShowTyped(true) }}>{t.typeInstead}</button>}
         {failures >= 2 && onDemo && <button className="secondary" onClick={onDemo}>{t.demo}</button>}
       </div>
       {typing && (

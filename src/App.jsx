@@ -1,45 +1,291 @@
-import React, { useState } from 'react'
+import React, { useEffect, useReducer, useRef, useState } from 'react'
+import { ConfirmFacts } from './components/ConfirmFacts.jsx'
 import { LanguageScreen } from './components/LanguageScreen.jsx'
 import { MicStage } from './components/MicStage.jsx'
+import { ResultsCards } from './components/ResultsCards.jsx'
+import { SafetyNotice } from './components/SafetyNotice.jsx'
+import { TranscriptBox } from './components/TranscriptBox.jsx'
+import { demoIds, getDemo } from './data/demoStories.js'
+import { flowReducer, initialFlow } from './flow/stateMachine.js'
+import { hasDanger, offersWomenHelpline } from './flow/safety.js'
+import { loadFollowups, loadResults } from './flow/useLiveService.js'
 import { useSpeechRecognition } from './hooks/useSpeechRecognition.js'
 import { useSpeechSynthesis } from './hooks/useSpeechSynthesis.js'
 import { languages, strings } from './i18n/strings.js'
+import { correctionValue, extractFacts, yesOrNo } from './utils/extractFacts.js'
 
 export default function App() {
+  const [flow, dispatch] = useReducer(flowReducer, initialFlow)
   const [language, setLanguage] = useState('en')
-  const [showLanguages, setShowLanguages] = useState(true)
-  const [demo, setDemo] = useState(false)
+  const [showLanguages, setShowLanguages] = useState(false)
   const [error, setError] = useState(null)
   const [failures, setFailures] = useState(0)
-  const [done, setDone] = useState(false)
+  const [reading, setReading] = useState(null)
+  const primedSpeech = useRef(null)
   const t = strings[language]
   const locale = languages[language].locale
+  const { stage, scenario, mode, story, questions, answers, facts, results } = flow
+  const sample = scenario ? getDemo(scenario, language) : null
   const voice = useSpeechSynthesis()
   const mic = useSpeechRecognition(locale, {
-    onComplete: complete,
+    onComplete: submitSpeech,
     onError(reason) {
       setError(reason)
       setFailures((count) => count + 1)
-      voice.speak(reason === 'blocked' ? t.micBlocked : t.noisy, locale)
+      voice.speak(reason === 'blocked' ? t.micBlocked : t.noisy, locale, { offline: mode === 'demo' })
     },
   })
 
-  function complete() {
-    setDone(true)
+  const question = sample?.answers[answers.length]?.question ?? questions[answers.length]
+  const fact = facts[0]
+  const correction = fact ? t[{ party: 'correctionParty', date: 'correctionDate', amount: 'correctionAmount' }[fact.kind]] : ''
+  const confirmation = fact ? t.readBack.replace('{value}', () => fact.value) : ''
+  const prompt = {
+    story: t.greeting,
+    demoStory: sample?.story,
+    thanks: t.thanks,
+    safety: t.safety,
+    question,
+    demoAnswer: sample?.answers[answers.length]?.answer,
+    confirm: confirmation,
+    correct: correction,
+    results: t.handoff,
+  }[stage]
+
+  function clearInput() {
+    voice.cancel()
+    mic.cancel()
+    setReading(null)
     setError(null)
+  }
+
+  function transition(action) {
+    clearInput()
     setFailures(0)
-    voice.speak(t.voiceDone, locale)
+    dispatch(action)
+  }
+
+  function move(next) {
+    transition({ type: 'move', stage: next })
+  }
+
+  function startConversation(choice, demoId = null) {
+    clearInput()
+    setFailures(0)
+    setLanguage(choice)
+    setShowLanguages(false)
+    primedSpeech.current = {
+      prompt: strings[choice].greeting,
+      locale: languages[choice].locale,
+      promise: voice.speak(strings[choice].greeting, languages[choice].locale, { offline: Boolean(demoId) }),
+    }
+    dispatch({ type: 'begin', scenario: demoId })
   }
 
   function chooseLanguage(choice) {
-    mic.cancel()
-    setDone(false)
+    if (stage === 'welcome') {
+      startConversation(choice)
+      return
+    }
+    setShowLanguages(false)
+    if (choice === language) return
+    clearInput()
+    setFailures(0)
+    setLanguage(choice)
+    if (stage === 'results') dispatch({ type: 'move', stage: 'generating' })
+  }
+
+  function reset(next) {
+    setShowLanguages(false)
+    transition({ type: 'reset', stage: next })
+  }
+
+  function startMic() {
+    voice.cancel()
+    setError(null)
+    mic.start()
+  }
+
+  function addAnswer(text) {
+    const answer = { question, answer: text }
+    const extracted = sample?.facts ?? extractFacts(story, [...answers, answer])
+    transition({ type: 'answer', answer, facts: extracted })
+  }
+
+  function submitSpeech(text) {
     setError(null)
     setFailures(0)
-    document.documentElement.lang = languages[choice].locale
-    setLanguage(choice)
-    setShowLanguages(false)
-    voice.speak(strings[choice].greeting, languages[choice].locale)
+    if (stage === 'story') transition({ type: 'story', story: text })
+    if (stage === 'question') addAnswer(text)
+    if (stage === 'confirm') {
+      const decision = yesOrNo(text)
+      if (decision === null) {
+        setError('yesNo')
+        voice.speak(t.yesNoRetry, locale, { offline: mode === 'demo' })
+      } else {
+        decide(decision)
+      }
+    }
+    if (stage === 'correct') {
+      const corrected = correctionValue(fact.kind, text)
+      if (corrected) transition({ type: 'corrected', value: corrected })
+      else {
+        setError('correction')
+        voice.speak(correction, locale, { offline: mode === 'demo' })
+      }
+    }
+  }
+
+  function decide(accepted) {
+    transition(accepted ? { type: 'confirm', accept: true } : { type: 'correct' })
+  }
+
+  function readCard(id, text, chosenLocale = locale) {
+    if (reading === id) {
+      voice.cancel()
+      setReading(null)
+      return
+    }
+    setReading(id)
+    voice.speak(text, chosenLocale, { offline: mode === 'demo' }).then((complete) => {
+      if (complete) setReading((current) => current === id ? null : current)
+    })
+  }
+
+  useEffect(() => {
+    document.documentElement.lang = locale
+  }, [locale])
+
+  useEffect(() => {
+    if (showLanguages) return
+    let active = true
+    let timer
+    let controller
+    const play = (line) => voice.speak(line, locale, { offline: mode === 'demo' })
+    const correctlyPrimed = primedSpeech.current?.prompt === prompt && primedSpeech.current.locale === locale
+    const spoken = correctlyPrimed ? primedSpeech.current.promise : prompt ? play(prompt) : Promise.resolve(true)
+    primedSpeech.current = null
+
+    function advanceAfterSpeech(next, delay = 0) {
+      spoken.then((completed) => {
+        if (active && completed) timer = setTimeout(next, delay)
+      })
+    }
+
+    if (stage === 'story' && sample) advanceAfterSpeech(() => move('demoStory'), 650)
+    if (stage === 'demoStory') advanceAfterSpeech(() => transition({ type: 'story', story: sample.story }), 1200)
+    if (stage === 'thanks') {
+      advanceAfterSpeech(() => {
+        if (!flow.safetyShown && (sample?.safetyFlag || hasDanger(story))) {
+          transition({ type: 'safety', resume: 'preparing' })
+        } else {
+          move('preparing')
+        }
+      })
+    }
+    if (stage === 'preparing') {
+      controller = new AbortController()
+      const response = sample ? Promise.resolve({
+        questions: sample.answers.map((item) => item.question), category: sample.results.category, facts: sample.facts,
+      }) : loadFollowups(language, story, mode, controller.signal)
+      response.then((data) => {
+        if (!active) return
+        if (data.fallback) dispatch({ type: 'fallback' })
+        dispatch({ ...data, type: 'followups' })
+        if (data.safetyFlag && !flow.safetyShown) {
+          dispatch({ type: 'safety', resume: data.questions.length ? 'question' : data.facts.length ? 'confirm' : 'generating' })
+        }
+      })
+    }
+    if (stage === 'question' && sample) advanceAfterSpeech(() => move('demoAnswer'), 600)
+    if (stage === 'demoAnswer') advanceAfterSpeech(() => addAnswer(sample.answers[answers.length].answer), 1000)
+    if (!sample && ['question', 'confirm', 'correct'].includes(stage) && mic.supported) {
+      advanceAfterSpeech(mic.start, 220)
+    }
+    if (stage === 'generating') {
+      controller = new AbortController()
+      const demoResults = sample
+        ? (flow.confirmedFacts.length === sample.facts.length ? sample.results : null)
+        : null
+      const response = demoResults ? Promise.resolve(demoResults) : loadResults(language, flow, controller.signal)
+      response.then((data) => {
+        if (!active) return
+        if (data.fallback) dispatch({ type: 'fallback' })
+        dispatch({ type: 'results', results: data })
+        if (data.safetyFlag && !flow.safetyShown) dispatch({ type: 'safety', resume: 'results' })
+      })
+    }
+    if (stage === 'results') advanceAfterSpeech(() => play(t.closing), 550)
+    return () => {
+      active = false
+      clearTimeout(timer)
+      controller?.abort()
+    }
+    // A stage can re-render as the microphone receives speech. Restart only when the prompt changes.
+  }, [stage, prompt, language, showLanguages, answers.length, facts.length])
+
+  function openLanguages() {
+    if (showLanguages) {
+      setShowLanguages(false)
+      return
+    }
+    clearInput()
+    setShowLanguages(true)
+  }
+
+  let content
+  if (showLanguages || stage === 'welcome') {
+    content = <LanguageScreen t={t} onChoose={chooseLanguage} activeLanguage={showLanguages ? language : null}
+      onClose={showLanguages ? () => setShowLanguages(false) : undefined}
+      onDemo={showLanguages ? undefined : () => reset('demoPicker')} />
+  } else if (stage === 'demoPicker') {
+    content = (
+      <section className="panel welcome-panel" aria-labelledby="stage-title">
+        <h1 id="stage-title">{t.chooseDemo}</h1>
+        <div className="demo-list">
+          {demoIds.map((id) => <button key={id} onClick={() => startConversation(language, id)}>{getDemo(id, language).label}</button>)}
+        </div>
+        <button className="secondary" onClick={() => reset('welcome')}>{t.tryLive}</button>
+      </section>
+    )
+  } else if (stage === 'safety') {
+    content = <SafetyNotice t={t} showWomen={offersWomenHelpline([story, ...answers.map((item) => item.answer)].join(' '))}
+      onContinue={() => transition({ type: 'continueSafety' })} />
+  } else if (stage === 'results') {
+    content = <ResultsCards t={t} results={results} reading={reading} onListen={readCard} onRestart={() => reset('welcome')} />
+  } else {
+    const isInput = !sample && ['story', 'question', 'confirm', 'correct'].includes(stage)
+    const micPanel = isInput && (
+      <MicStage key={`${stage}-${answers.length}-${facts.length}`} t={t} mic={mic} onStart={startMic} onSubmit={submitSpeech}
+        error={['noisy', 'blocked'].includes(error) ? error : null} failures={failures} onType={voice.cancel}
+        onDemo={() => reset('demoPicker')} />
+    )
+    const helper = error === 'yesNo' ? t.yesNoRetry : error === 'correction' ? correction : null
+    if (stage === 'confirm') {
+      content = <ConfirmFacts t={t} prompt={prompt} onYes={() => decide(true)} onNo={() => decide(false)}
+        onSkip={() => transition({ type: 'confirm', accept: false })}>
+        {helper && <p className="notice" role="status">{helper}</p>}
+        {micPanel}
+      </ConfirmFacts>
+    } else {
+      const showDemoAnswer = stage === 'demoAnswer'
+      const demoNarration = stage === 'demoStory'
+      content = (
+        <section className="panel conversation" aria-labelledby="stage-title">
+          <h1 id="stage-title" aria-live="polite">{demoNarration ? t.exampleAccount : showDemoAnswer ? t.exampleAnswer : prompt || t.processing}</h1>
+          {helper && <p className="notice" role="status">{helper}</p>}
+          {(showDemoAnswer || demoNarration) && <TranscriptBox t={t} transcript={prompt} />}
+          {stage === 'story' && !sample && <p className="muted">{t.unnamed}</p>}
+          {micPanel}
+          {stage === 'correct' && (
+            <div className="button-row">
+              {sample && <button onClick={() => transition({ type: 'corrected', value: fact.value })}>{fact.value}</button>}
+              <button className="secondary" onClick={() => transition({ type: 'confirm', accept: false })}>{t.skip}</button>
+            </div>
+          )}
+        </section>
+      )
+    }
   }
 
   return (
@@ -47,22 +293,14 @@ export default function App() {
       <header className="topbar">
         <div className="brand"><span className="brand-icon" aria-hidden="true">◖</span> Samajh</div>
         <div className="header-actions">
-          <span className="mode">{demo ? t.demoMode : t.live}</span>
-          <button className="secondary" onClick={() => { voice.cancel(); mic.cancel(); setShowLanguages(true) }} aria-label={t.language}>{languages[language].name}</button>
+          <span className={mode === 'demo' ? 'mode demo-mode' : 'mode'} role="status">{mode === 'demo' ? t.demoMode : t.live}</span>
+          <button className="secondary" onClick={openLanguages} aria-label={t.language} aria-expanded={showLanguages}>{languages[language].name}</button>
         </div>
       </header>
       <main>
         <p className="tagline">{t.tagline}</p>
-        {showLanguages ? (
-          <LanguageScreen t={t} onChoose={chooseLanguage} onDemo={() => { setDemo(true); chooseLanguage(language) }} />
-        ) : (
-          <section className="panel">
-            <h1>{done ? t.voiceDone : t.greeting}</h1>
-            <button className="secondary" onClick={() => voice.speak(t.greeting, locale)}>{t.listen}</button>
-            <MicStage t={t} mic={mic} onStart={() => { voice.cancel(); setDone(false); setError(null); mic.start() }}
-              error={error} failures={failures} onSubmit={complete} onDemo={() => setShowLanguages(true)} />
-          </section>
-        )}
+        {flow.fallback && <p className="notice" role="status">{t.fallback}</p>}
+        {content}
         {voice.unavailable && <p role="status" className="notice">{t.speechUnavailable}</p>}
       </main>
       <footer className="site-footer">{t.privacy}</footer>

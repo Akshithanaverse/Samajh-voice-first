@@ -1,0 +1,19 @@
+.conversation, .safety-panel, .handoff { text-align: center; }
+.conversation h1, .safety-panel h1, .handoff h1 { font-size: clamp(1.4rem, 4.5vw, 2rem); margin-bottom: 1.2rem; }
+.conversation > .button-row, .conversation > button { margin: .7rem 0; }
+.conversation > .mic-stage { margin-top: 1.25rem; }
+.muted { color: var(--muted); }
+.demo-link { width: min(100%, 24rem); background: var(--ink); color: white; }
+.demo-list { display: grid; gap: .7rem; margin: 1.25rem auto; max-width: 26rem; }
+.demo-mode { background: var(--warm); }
+.safety-panel { border: 2px solid #a04826; background: #fff5eb; }
+.safety-panel .button-row { margin-bottom: .85rem; }
+.results { display: grid; gap: .85rem; }
+.result-card { background: var(--paper); border: 1px solid var(--line); border-radius: 18px; padding: clamp(1rem, 4vw, 1.55rem); overflow-wrap: anywhere; }
+.result-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .55rem; }
+.result-heading h2 { margin: .35rem 0; }
+.result-card li { margin-bottom: .6rem; }
+.result-card ol { padding-inline-start: 1.5rem; }
+.result-card p:last-child { margin-bottom: 0; }
+.complaint-text { white-space: pre-wrap; }
+.closing { margin: .35rem 0; text-align: center; color: var(--muted); }
