@@ -1,1 +1,18 @@
-/* Voice-stage styling is added with the voice engine. */
+.mic-stage { text-align: center; }
+.mic { background: var(--saffron); border: 4px solid var(--paper); box-shadow: 0 0 0 7px var(--warm); width: 6.25rem; height: 6.25rem; border-radius: 50%; margin: 1.1rem auto .5rem; }
+.mic.listening { animation: pulse 1.65s ease-in-out infinite; color: white; background: #203955; }
+.mic-label { font-weight: 750; margin-bottom: .45rem; }
+.sound-bars { display: flex; justify-content: center; align-items: center; gap: 5px; height: 1.5rem; color: #a46113; }
+.sound-bars i { width: 4px; height: 1rem; border-radius: 4px; background: currentColor; transform: scaleY(.35); }
+.sound-bars.active i { animation: sound .75s ease-in-out infinite alternate; }
+.sound-bars i:nth-child(2n) { animation-delay: -.22s; }
+.sound-bars i:nth-child(3n) { animation-delay: -.5s; }
+@keyframes pulse { 50% { box-shadow: 0 0 0 15px var(--warm); } }
+@keyframes sound { to { transform: scaleY(1.4); } }
+.transcript { text-align: start; margin: 1rem 0; padding: .9rem 1rem; border-radius: 16px; background: #f2f6f8; overflow-wrap: anywhere; white-space: pre-wrap; }
+.transcript p { margin: .25rem 0 0; color: var(--muted); }
+.button-row { display: flex; flex-wrap: wrap; gap: .65rem; justify-content: center; }
+.notice { border-radius: 12px; padding: .7rem .9rem; background: var(--warm); color: var(--ink); overflow-wrap: anywhere; }
+.typed-form { display: grid; gap: .7rem; margin-top: .75rem; }
+textarea { width: 100%; border-radius: 12px; padding: .75rem; border: 1px solid #7c8a94; color: var(--ink); background: var(--paper); }
+@media (prefers-reduced-motion: reduce) { .mic.listening, .sound-bars.active i { animation: none; } }
