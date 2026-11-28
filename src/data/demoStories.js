@@ -1,4 +1,4 @@
-import knowledge from './knowledge.json'
+import knowledge from './knowledge.json' with { type: 'json' }
 import { strings } from '../i18n/strings.js'
 
 const samples = {

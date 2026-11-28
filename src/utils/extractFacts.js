@@ -50,3 +50,26 @@ export function yesOrNo(text) {
   if (['no', 'nope', 'nahi', 'nahin', 'नहीं', 'नही', 'kaadu', 'kadu', 'కాదు', 'లేదు'].includes(first)) return false
   return null
 }
+
+
+export function containsFinancialDetail(value) {
+  return /\p{N}/u.test(value) || MONEY.test(value) || /\b(?:hundred|thousand|lakh|crore|million)\s+(?:rupees?|inr)\b/iu.test(value)
+}
+
+export function redactCaseDetails(story, answers, confirmedFacts) {
+  const values = [...extractFacts(story, answers), ...confirmedFacts].map(({ value }) => value)
+  const escape = (value) => value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
+  const literal = values.length
+    ? new RegExp(values.sort((a, b) => b.length - a.length).map(escape).join('|'), 'giu')
+    : null
+  const money = new RegExp(MONEY.source, 'giu')
+  const date = new RegExp(DATE.source, 'giu')
+  function redact(value) {
+    const noFacts = literal ? value.replace(literal, '[detail]') : value
+    return noFacts.replace(money, '[detail]').replace(date, '[detail]').replace(/\p{N}+(?:[.,/:-]\p{N}+)*/gu, '[detail]')
+  }
+  return {
+    story: redact(story),
+    answers: answers.map(({ question, answer }) => ({ question: redact(question), answer: redact(answer) })),
+  }
+}
