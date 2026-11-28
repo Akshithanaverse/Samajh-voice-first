@@ -10,30 +10,33 @@ export function MicIcon() {
   )
 }
 
-export function MicStage({ t, mic, onStart, onSubmit, error, failures, onDemo, onType, disabled }) {
+export function MicStage({ t, mic, onStart, onSubmit, error, failures, onDemo, onType, offline, onSkip }) {
   const [typed, setTyped] = useState('')
   const [showTyped, setShowTyped] = useState(false)
   const listening = mic.status === 'listening'
   const paused = mic.status === 'paused'
-  const typing = showTyped || !mic.supported || error === 'blocked' || failures >= 2
+  const typing = showTyped || (!offline && !mic.supported) || error === 'blocked' || failures >= 2
 
   function submit(event) {
     event.preventDefault()
-    if (typed.trim()) onSubmit(typed.trim())
+    if (typed.trim()) {
+      setTyped('')
+      onSubmit(typed.trim())
+    }
   }
 
   return (
     <div className="mic-stage">
-      {!mic.supported && <p role="status" className="notice">{t.noSpeechRecognition}</p>}
+      {!offline && !mic.supported && <p role="status" className="notice">{t.noSpeechRecognition}</p>}
       {error && <p role="status" className="notice">{error === 'blocked' ? t.micBlocked : t.noisy}</p>}
-      {mic.supported && (
+      {!offline && mic.supported && (
         <>
-          <button className={listening ? 'mic listening' : 'mic'} type="button" disabled={disabled}
+          <button className={listening ? 'mic listening' : 'mic'} type="button"
             onClick={listening || paused ? mic.finish : onStart} aria-label={listening || paused ? t.done : (error ? t.retry : t.tapMic)}>
             <MicIcon />
           </button>
           <p className="mic-label" aria-live="polite">{listening ? t.listening : paused ? t.paused : error ? t.retry : t.tapMic}</p>
-          <div className={listening ? 'sound-bars active' : 'sound-bars'} aria-hidden="true"><i /><i /><i /><i /><i /></div>
+          <div className={listening && mic.sound ? 'sound-bars active' : 'sound-bars'} aria-hidden="true"><i /><i /><i /><i /><i /></div>
           {(listening || paused) && (
             <div className="button-row">
               <button className="secondary" onClick={paused ? mic.resume : mic.pause}>{paused ? t.resume : t.pause}</button>
@@ -42,15 +45,16 @@ export function MicStage({ t, mic, onStart, onSubmit, error, failures, onDemo, o
           )}
         </>
       )}
-      <TranscriptBox t={t} transcript={mic.transcript} />
+      {!offline && <TranscriptBox t={t} transcript={mic.transcript} />}
       <div className="button-row">
         {!typing && <button className="secondary" onClick={() => { mic.cancel(); onType?.(); setShowTyped(true) }}>{t.typeInstead}</button>}
+        {onSkip && <button className="secondary" onClick={onSkip}>{t.skipQuestion}</button>}
         {failures >= 2 && onDemo && <button className="secondary" onClick={onDemo}>{t.demo}</button>}
       </div>
       {typing && (
         <form className="typed-form" onSubmit={submit}>
           <textarea aria-label={t.useText} rows="3" maxLength="2400" value={typed} onChange={(event) => setTyped(event.target.value)} />
-          <button type="submit" disabled={!typed.trim() || disabled}>{t.send}</button>
+          <button type="submit" disabled={!typed.trim()}>{t.send}</button>
         </form>
       )}
     </div>

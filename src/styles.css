@@ -1,5 +1,6 @@
 @import url('./voice.css');
 @import url('./flow.css');
+@import url('./print.css');
 
 :root {
   font-family: system-ui, 'Nirmala UI', 'Noto Sans Devanagari', 'Noto Sans Telugu', sans-serif;

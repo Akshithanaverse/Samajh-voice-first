@@ -17,3 +17,9 @@
 .result-card p:last-child { margin-bottom: 0; }
 .complaint-text { white-space: pre-wrap; }
 .closing { margin: .35rem 0; text-align: center; color: var(--muted); }
+.export-actions { display: flex; flex-wrap: wrap; gap: .55rem; margin: 1.2rem 0 0; }
+.export-feedback { margin: .45rem 0 0; color: var(--muted); min-height: 1.7rem; }
+.copy-field { position: fixed; inset: 0 auto auto -999px; }
+.prompt-replay { margin: .15rem auto .55rem; }
+.mode { white-space: nowrap; }
+@media (max-width: 350px) { .export-actions > button { width: 100%; } }

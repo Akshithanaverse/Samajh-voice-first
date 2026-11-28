@@ -1,0 +1,10 @@
+@page { margin: 19mm 16mm; }
+@media print {
+  :root, body { background: white; color: black; min-width: 0; }
+  .shell, main, .results { display: block; width: auto; margin: 0; padding: 0; max-width: none; }
+  .topbar, .tagline, .site-footer, .notice, .handoff, .rights-card, .steps-card, .result-heading,
+  .export-actions, .export-feedback, .closing, .results > .button-row { display: none !important; }
+  .complaint-card { border: 0; padding: 0; margin: 0; background: white; box-shadow: none; overflow-wrap: anywhere; }
+  .complaint-text { font-size: 12pt; }
+  .complaint-text h3 { font-size: 15pt; margin: 0 0 12pt; break-after: avoid; }
+}

@@ -43,7 +43,8 @@ async function readBody(request) {
 }
 
 function validateInput(input) {
-  if (!input || !Object.hasOwn(schemas, input.mode) || !Object.hasOwn(locales, input.language) || !isText(input.story, 6000)) {
+  if (!input || typeof input.mode !== 'string' || !Object.hasOwn(schemas, input.mode) ||
+      typeof input.language !== 'string' || !Object.hasOwn(locales, input.language) || !isText(input.story, 6000)) {
     throw new RequestError(400, 'invalid_input')
   }
   const { mode, language, story } = input
@@ -115,6 +116,9 @@ export default async function handler(request, response) {
       response.setHeader('Allow', 'POST')
       return respond(response, 405, { error: 'method_not_allowed' })
     }
+    if (request.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') {
+      throw new RequestError(415, 'expected_json')
+    }
     if (Number(request.headers['content-length']) > MAX_BODY_BYTES) throw new RequestError(413, 'body_too_large')
     const input = validateInput(await readBody(request))
     const key = process.env.GEMINI_API_KEY?.trim()
@@ -126,7 +130,7 @@ export default async function handler(request, response) {
     const result = await askGemini(key, model, input, groundedCategory, guidance)
     const safetyFlag = result.safetyFlag || hasDanger([input.story, ...(input.answers ?? []).map((item) => item.answer)].join(' '))
     if (input.mode === 'followups') return respond(response, 200, { ...result, safetyFlag })
-    // Return the reviewed wording for public guidance. The model writes the case-specific complaint.
+    // Return the hand-written wording for public guidance. The model writes the case-specific complaint.
     return respond(response, 200, {
       category: groundedCategory, ...guidance, complaint: attachFacts(result.complaint, input.confirmedFacts), safetyFlag,
     })

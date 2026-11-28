@@ -20,13 +20,16 @@ export function useSpeechSynthesis() {
     const voices = (engine?.getVoices() ?? []).filter((voice) => {
       return voice.lang.toLowerCase().split(/[-_]/)[0] === primary && (!offline || voice.localService)
     })
-    const voice = voices.find((item) => item.lang.replace('_', '-').toLowerCase() === locale.toLowerCase()) ?? voices[0]
+    const isExact = (item) => item.lang.replace('_', '-').toLowerCase() === locale.toLowerCase()
+    const voice = voices.find((item) => item.localService && isExact(item)) ??
+      voices.find(isExact) ?? voices.find((item) => item.localService) ?? voices[0]
     if (!voice || !window.SpeechSynthesisUtterance) {
       setUnavailable(true)
-      return Promise.resolve(true)
+      return Promise.resolve('unavailable')
     }
 
-    const sentences = text.match(/[^.!?।\n]+[.!?।]*/gu) ?? [text]
+    const sentences = text.split(/(?<=[.!?।])\s+|\n+/u).map((line) => line.trim()).filter(Boolean)
+    if (!sentences.length) return Promise.resolve(false)
     return new Promise((resolve) => {
       let watchdog
       const finish = (completed) => {
@@ -45,7 +48,7 @@ export function useSpeechSynthesis() {
         const failed = () => {
           if (finishRef.current !== finish) return
           setUnavailable(true)
-          finish(true)
+          finish('unavailable')
           engine.cancel()
         }
         utterance.onerror = failed

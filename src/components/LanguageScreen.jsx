@@ -5,7 +5,7 @@ export function LanguageScreen({ t, onChoose, onDemo, activeLanguage, onClose })
   return (
     <section className="panel welcome-panel" aria-labelledby="language-title">
       <div className="voice-mark" aria-hidden="true"><i /><i /><i /><i /><i /></div>
-      <h1 id="language-title">{activeLanguage ? t.language : t.welcome}</h1>
+      <h1 id="language-title" tabIndex="-1">{activeLanguage ? t.language : t.welcome}</h1>
       {!activeLanguage && <p>{t.welcomeHint}</p>}
       <div className="language-list">
         {Object.entries(languages).map(([key, language]) => (

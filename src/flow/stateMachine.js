@@ -26,6 +26,8 @@ export function flowReducer(state, action) {
       const next = { ...state, category: action.category, questions: action.questions, stage: 'question' }
       return action.questions.length ? next : afterFacts({ ...next, facts: action.facts })
     }
+    case 'rephrase':
+      return { ...state, questions: action.questions }
     case 'answer': {
       const next = { ...state, answers: [...state.answers, action.answer] }
       return next.answers.length < state.questions.length ? next : afterFacts({ ...next, facts: action.facts })
