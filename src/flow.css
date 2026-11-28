@@ -3,10 +3,10 @@
 .conversation > .button-row, .conversation > button { margin: .7rem 0; }
 .conversation > .mic-stage { margin-top: 1.25rem; }
 .muted { color: var(--muted); }
-.demo-link { width: min(100%, 24rem); background: var(--ink); color: white; }
+.secondary.demo-link { width: min(100%, 24rem); background: var(--ink); color: white; }
 .demo-list { display: grid; gap: .7rem; margin: 1.25rem auto; max-width: 26rem; }
 .demo-mode { background: var(--warm); }
-.safety-panel { border: 2px solid #a04826; background: #fff5eb; }
+.panel.safety-panel { border: 2px solid #a04826; background: #fff5eb; }
 .safety-panel .button-row { margin-bottom: .85rem; }
 .results { display: grid; gap: .85rem; }
 .result-card { background: var(--paper); border: 1px solid var(--line); border-radius: 18px; padding: clamp(1rem, 4vw, 1.55rem); overflow-wrap: anywhere; }

@@ -121,7 +121,7 @@ export function useSpeechRecognition(locale, { onComplete, onError, onTranscript
       }
       engine.onerror = ({ error }) => {
         if (!current() || session.engine !== engine) return
-        if (['audio-capture', 'no-speech'].includes(error) && session.stopMeter && !heard()) {
+        if (session.stopMeter && (error === 'audio-capture' || (error === 'no-speech' && !heard()))) {
           meterAllowed.current = false
           session.base = heard()
           session.baseConfidence = session.confidence
