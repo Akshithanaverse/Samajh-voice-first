@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import handler from '../api/ai.js'
-import { loadFollowups } from '../src/flow/useLiveService.js'
+import { loadFollowups, loadResults } from '../src/flow/useLiveService.js'
 import { flowReducer, initialFlow } from '../src/flow/stateMachine.js'
 import { spokenLanguage } from '../src/flow/voiceLanguage.js'
 import { correctionValue, extractFacts, yesOrNo } from '../src/utils/extractFacts.js'
@@ -52,7 +52,7 @@ async function invoke(body, method = 'POST') {
   return [response.statusCode, response.data]
 }
 
-test('retries malformed Gemini output once and returns an error if both attempts fail', async (t) => {
+test('retries malformed or temporarily unavailable Gemini responses once', async (t) => {
   const payload = { mode: 'followups', language: 'en', story }
   const key = process.env.GEMINI_API_KEY
   process.env.GEMINI_API_KEY = 'local-test'
@@ -77,7 +77,14 @@ test('retries malformed Gemini output once and returns an error if both attempts
   assert.equal(fetch.mock.callCount(), 5)
   fetch.mock.mockImplementation(async () => { throw new DOMException('Timed out', 'TimeoutError') })
   assert.deepEqual(await invoke(payload), [504, { error: 'model_timeout' }])
-  assert.equal(fetch.mock.callCount(), 6)
+  assert.equal(fetch.mock.callCount(), 7)
+  let temporaryAttempts = 0
+  fetch.mock.mockImplementation(async () => {
+    temporaryAttempts += 1
+    return temporaryAttempts === 1 ? new Response(null, { status: 503 }) : geminiResponse(JSON.stringify(followups))
+  })
+  assert.deepEqual(await invoke(payload), [200, followups])
+  assert.equal(temporaryAttempts, 2)
 })
 
 test('keeps the current case and makes no more requests in Demo Mode after a 429', async (t) => {
@@ -85,9 +92,27 @@ test('keeps the current case and makes no more requests in Demo Mode after a 429
   const signal = new AbortController().signal
   const result = await loadFollowups('en', story, 'live', signal)
   assert.equal(result.fallback, true)
+  assert.equal(result.failure, 'HTTP 429')
   assert.equal(result.category, 'tenancy')
   assert.equal(result.facts[0].value, '18,000 rupaye')
   assert.equal(result.questions.length, 3)
   await loadFollowups('en', story, 'demo', signal)
   assert.equal(fetch.mock.callCount(), 1)
+})
+
+test('a live retry keeps the story and omits skipped offline answers from the API request', async (t) => {
+  const flow = flowReducer({ ...initialFlow, stage: 'results', story, category: 'tenancy', answers: [
+    { question: 'Who was your landlord?', answer: '' },
+    { question: 'Do you have proof?', answer: 'A receipt.' },
+  ] }, { type: 'fallback', failure: 'NETWORK' })
+  const retry = flowReducer(flow, { type: 'retryLive' })
+  assert.equal(retry.stage, 'generating')
+  assert.equal(retry.mode, 'live')
+  assert.equal(retry.fallback, false)
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(offlineResults('tenancy', 'hi', [])))
+  const response = await loadResults('hi', retry, new AbortController().signal)
+  assert.equal(response.category, 'tenancy')
+  const sent = JSON.parse(fetch.mock.calls[0].arguments[1].body)
+  assert.equal(sent.story, story)
+  assert.deepEqual(sent.answers, [{ question: 'Do you have proof?', answer: 'A receipt.' }])
 })

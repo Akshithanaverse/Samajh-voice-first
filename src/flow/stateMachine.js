@@ -1,5 +1,5 @@
 export const initialFlow = {
-  stage: 'welcome', mode: 'live', scenario: null, fallback: false, story: '',
+  stage: 'welcome', mode: 'live', scenario: null, fallback: false, failure: null, story: '',
   category: 'other', questions: [], answers: [], facts: [], confirmedFacts: [],
   safetyShown: false, safetyResume: 'question', results: null,
 }
@@ -42,7 +42,13 @@ export function flowReducer(state, action) {
     case 'corrected':
       return { ...state, stage: 'confirm', facts: [{ ...state.facts[0], value: action.value }, ...state.facts.slice(1)] }
     case 'fallback':
-      return { ...state, mode: 'demo', fallback: true }
+      return { ...state, mode: 'demo', fallback: true, failure: action.failure }
+    case 'retryLive':
+      if (!state.fallback || (state.stage !== 'results' && (state.stage !== 'question' || state.answers.length))) return state
+      return {
+        ...state, mode: 'live', fallback: false, failure: null,
+        stage: state.stage === 'question' ? 'preparing' : 'generating',
+      }
     case 'results':
       return { ...state, results: action.results, stage: 'results' }
     default:

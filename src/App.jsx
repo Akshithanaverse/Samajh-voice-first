@@ -219,7 +219,7 @@ export default function App() {
       }) : loadFollowups(language, story, mode, controller.signal)
       response.then((data) => {
         if (!active) return
-        if (data.fallback) dispatch({ type: 'fallback' })
+        if (data.fallback) dispatch({ type: 'fallback', failure: data.failure })
         dispatch({ ...data, type: 'followups' })
         if (data.safetyFlag && !flow.safetyShown) {
           dispatch({ type: 'safety', resume: data.questions.length ? 'question' : data.facts.length ? 'confirm' : 'generating' })
@@ -239,7 +239,7 @@ export default function App() {
       const response = demoResults ? Promise.resolve(demoResults) : loadResults(language, flow, controller.signal)
       response.then((data) => {
         if (!active) return
-        if (data.fallback) dispatch({ type: 'fallback' })
+        if (data.fallback) dispatch({ type: 'fallback', failure: data.failure })
         dispatch({ type: 'results', results: data })
         if (data.safetyFlag && !flow.safetyShown) dispatch({ type: 'safety', resume: 'results' })
       })
@@ -348,7 +348,14 @@ export default function App() {
       </header>
       <main>
         <p className="tagline">{t.tagline}</p>
-        {flow.fallback && <p className="notice" role="status">{t.fallback}</p>}
+        {flow.fallback && (
+          <div className="notice">
+            <p role="status">{t.fallback} {flow.failure && <small>({flow.failure})</small>}</p>
+            {!showLanguages && ((stage === 'question' && !answers.length) || stage === 'results') && (
+              <button className="secondary" onClick={() => transition({ type: 'retryLive' })}>{t.retryLive}</button>
+            )}
+          </div>
+        )}
         {content}
         {voice.unavailable && <p role="status" className="notice">{sample ? t.noVoiceDemo : t.speechUnavailable}</p>}
       </main>

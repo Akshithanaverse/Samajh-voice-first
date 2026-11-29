@@ -17,44 +17,55 @@ async function requestAI(payload, signal) {
       body: JSON.stringify(payload),
       signal: controller.signal,
     })
-    if (!response.ok) throw new Error('Live mode unavailable')
-    const data = await response.json()
-    if (!validAiResponse(payload.mode, data)) throw new Error('Invalid live response')
+    if (!response.ok) throw new Error('Live mode unavailable', { cause: `HTTP ${response.status}` })
+    const data = await response.json().catch(() => null)
+    if (!validAiResponse(payload.mode, data)) throw new Error('Invalid live response', { cause: 'RESPONSE' })
     return data
+  } catch (error) {
+    if (controller.signal.aborted) throw new Error('Live request timed out', { cause: 'TIMEOUT' })
+    throw error
   } finally {
     clearTimeout(timer)
     signal.removeEventListener('abort', abort)
   }
 }
 
+function failureCode(error) {
+  return typeof error?.cause === 'string' ? error.cause : 'NETWORK'
+}
+
 export async function loadFollowups(language, story, mode, signal) {
   const t = strings[language]
   const facts = extractFacts(story, [])
+  let failure
   if (mode === 'live') {
     try {
       return { ...await requestAI({ mode: 'followups', language, story }, signal), facts }
-    } catch {
-      // Continue from the current story with offline questions.
+    } catch (error) {
+      failure = failureCode(error)
     }
   }
   return {
     category: classify(story), questions: [t.questionWho, t.questionWhen, t.questionProof],
-    facts, safetyFlag: hasDanger(story), fallback: mode === 'live',
+    facts, safetyFlag: hasDanger(story), fallback: mode === 'live', failure,
   }
 }
 
 export async function loadResults(language, flow, signal) {
   const { story, answers, confirmedFacts, category, mode } = flow
+  let failure
   if (mode === 'live') {
     try {
-      return await requestAI({ mode: 'results', language, story, answers, confirmedFacts, category }, signal)
-    } catch {
-      // Preserve the user's confirmed facts when completing offline.
+      return await requestAI({
+        mode: 'results', language, story, answers: answers.filter(({ answer }) => answer.trim()), confirmedFacts, category,
+      }, signal)
+    } catch (error) {
+      failure = failureCode(error)
     }
   }
   return {
     ...offlineResults(category, language, confirmedFacts),
     safetyFlag: hasDanger([story, ...answers.map((item) => item.answer)].join(' ')),
-    fallback: mode === 'live',
+    fallback: mode === 'live', failure,
   }
 }

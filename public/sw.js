@@ -1,4 +1,4 @@
-const SHELL_CACHE = 'samajh-shell-v1'
+const SHELL_CACHE = 'samajh-shell-v2'
 const SHELL_URL = '/'
 
 async function cacheShell() {

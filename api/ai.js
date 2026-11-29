@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises'
 import { categories, factKinds, isText, validAiResponse } from '../src/flow/aiContract.js'
 import { classify, offlineResults } from '../src/utils/offlineResults.js'
 import { redactCaseDetails, containsFinancialDetail } from '../src/utils/extractFacts.js'
@@ -7,13 +8,15 @@ import { schemas, systemPrompt } from './prompt.js'
 const DEFAULT_MODEL = 'gemini-3.1-flash-lite'
 const MAX_BODY_BYTES = 32768
 const locales = { en: 'English (en-IN)', hi: 'Hindi (hi-IN)', te: 'Telugu (te-IN)' }
+const temporaryStatuses = new Set([408, 500, 502, 503, 504])
 
 export const config = { maxDuration: 30 }
 
 class RequestError extends Error {
-  constructor(status, code) {
+  constructor(status, code, retryable = false) {
     super(code)
     this.status = status
+    this.retryable = retryable
   }
 }
 
@@ -77,47 +80,61 @@ function attachFacts(complaint, facts) {
   }
 }
 
+async function generateGemini(key, model, mode, request, timeout) {
+  const signal = AbortSignal.timeout(timeout)
+  let response
+  try {
+    response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      signal,
+      body: JSON.stringify(request),
+    })
+  } catch (error) {
+    if (signal.aborted || error?.name === 'TimeoutError') throw new RequestError(504, 'model_timeout', true)
+    throw new RequestError(502, 'model_unavailable', true)
+  }
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => {})
+    if (response.status === 429) throw new RequestError(429, 'model_unavailable')
+    throw new RequestError(502, 'model_unavailable', temporaryStatuses.has(response.status))
+  }
+  try {
+    const envelope = await response.json()
+    const parts = envelope.candidates?.[0]?.content?.parts ?? []
+    const result = JSON.parse(parts.filter((part) => !part.thought).map(({ text }) => text ?? '').join(''))
+    if (validAiResponse(mode, result) && (mode === 'followups' || safeComplaint(result.complaint))) return result
+  } catch {
+    if (signal.aborted) throw new RequestError(504, 'model_timeout', true)
+  }
+  throw new RequestError(502, 'invalid_model_output', true)
+}
+
 async function askGemini(key, model, input, groundedCategory, guidance) {
   const { mode, story, answers, confirmedFacts, language } = input
   const report = mode === 'results' ? redactCaseDetails(story, answers, confirmedFacts) : { story }
-  const signal = AbortSignal.timeout(24_000)
-  const generationConfig = {
-    responseMimeType: 'application/json', responseJsonSchema: schemas[mode], maxOutputTokens: 2200,
+  const request = {
+    systemInstruction: { parts: [{ text: systemPrompt }] },
+    generationConfig: {
+      responseMimeType: 'application/json', responseJsonSchema: schemas[mode], maxOutputTokens: 2200,
+      ...(model === DEFAULT_MODEL ? { thinkingConfig: { thinkingLevel: 'MINIMAL' } } : {}),
+    },
   }
-  if (model === DEFAULT_MODEL) generationConfig.thinkingConfig = { thinkingLevel: 'MINIMAL' }
+  const payload = { mode, language: locales[language], categoryHint: groundedCategory, guidance, report }
+  const generate = (contents, timeout) => generateGemini(key, model, mode, {
+    ...request, contents: [{ role: 'user', parts: [{ text: JSON.stringify(contents) }] }],
+  }, timeout)
 
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    let response
-    try {
-      response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-        signal,
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents: [{ role: 'user', parts: [{ text: JSON.stringify({
-            mode, language: locales[language], categoryHint: groundedCategory, guidance, report,
-            ...(attempt ? { retry: 'Return complete valid JSON. For a complaint, use all three bracketed placeholders and omit identifying details and all numbers.' } : {}),
-          }) }] }],
-          generationConfig,
-        }),
-      })
-    } catch (error) {
-      if (signal.aborted || error?.name === 'TimeoutError') throw new RequestError(504, 'model_timeout')
-      throw new RequestError(502, 'model_unavailable')
-    }
-    if (!response.ok) throw new RequestError(response.status === 429 ? 429 : 502, 'model_unavailable')
-    try {
-      const envelope = await response.json()
-      const parts = envelope.candidates?.[0]?.content?.parts ?? []
-      const result = JSON.parse(parts.filter((part) => !part.thought).map(({ text }) => text ?? '').join(''))
-      if (validAiResponse(mode, result) && (mode === 'followups' || safeComplaint(result.complaint))) return result
-    } catch {
-      if (signal.aborted) throw new RequestError(504, 'model_timeout')
-      // Retry malformed model output once.
-    }
+  try {
+    return await generate(payload, 12_000)
+  } catch (error) {
+    if (!error.retryable) throw error
+    await delay(300)
+    return generate({
+      ...payload,
+      retry: 'Return complete valid JSON. For a complaint, use all three bracketed placeholders and omit identifying details and all numbers.',
+    }, 11_000)
   }
-  throw new RequestError(502, 'invalid_model_output')
 }
 
 export default async function handler(request, response) {
