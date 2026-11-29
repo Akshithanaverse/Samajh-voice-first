@@ -8,6 +8,8 @@ const DEFAULT_MODEL = 'gemini-3.1-flash-lite'
 const MAX_BODY_BYTES = 32768
 const locales = { en: 'English (en-IN)', hi: 'Hindi (hi-IN)', te: 'Telugu (te-IN)' }
 
+export const config = { maxDuration: 30 }
+
 class RequestError extends Error {
   constructor(status, code) {
     super(code)
@@ -78,23 +80,30 @@ function attachFacts(complaint, facts) {
 async function askGemini(key, model, input, groundedCategory, guidance) {
   const { mode, story, answers, confirmedFacts, language } = input
   const report = mode === 'results' ? redactCaseDetails(story, answers, confirmedFacts) : { story }
+  const signal = AbortSignal.timeout(24_000)
+  const generationConfig = {
+    responseMimeType: 'application/json', responseJsonSchema: schemas[mode], maxOutputTokens: 2200,
+  }
+  if (model === DEFAULT_MODEL) generationConfig.thinkingConfig = { thinkingLevel: 'MINIMAL' }
+
   for (let attempt = 0; attempt < 2; attempt += 1) {
     let response
     try {
       response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-        signal: AbortSignal.timeout(7500),
+        signal,
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: systemPrompt }] },
           contents: [{ role: 'user', parts: [{ text: JSON.stringify({
             mode, language: locales[language], categoryHint: groundedCategory, guidance, report,
             ...(attempt ? { retry: 'Return complete valid JSON. For a complaint, use all three bracketed placeholders and omit identifying details and all numbers.' } : {}),
           }) }] }],
-          generationConfig: { responseMimeType: 'application/json', responseJsonSchema: schemas[mode], maxOutputTokens: 2200 },
+          generationConfig,
         }),
       })
-    } catch {
+    } catch (error) {
+      if (signal.aborted || error?.name === 'TimeoutError') throw new RequestError(504, 'model_timeout')
       throw new RequestError(502, 'model_unavailable')
     }
     if (!response.ok) throw new RequestError(response.status === 429 ? 429 : 502, 'model_unavailable')
@@ -104,6 +113,7 @@ async function askGemini(key, model, input, groundedCategory, guidance) {
       const result = JSON.parse(parts.filter((part) => !part.thought).map(({ text }) => text ?? '').join(''))
       if (validAiResponse(mode, result) && (mode === 'followups' || safeComplaint(result.complaint))) return result
     } catch {
+      if (signal.aborted) throw new RequestError(504, 'model_timeout')
       // Retry malformed model output once.
     }
   }

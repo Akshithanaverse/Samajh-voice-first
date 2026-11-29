@@ -75,6 +75,9 @@ test('retries malformed Gemini output once and returns an error if both attempts
   fetch.mock.mockImplementation(async () => new Response(null, { status: 429 }))
   assert.deepEqual(await invoke(payload), [429, { error: 'model_unavailable' }])
   assert.equal(fetch.mock.callCount(), 5)
+  fetch.mock.mockImplementation(async () => { throw new DOMException('Timed out', 'TimeoutError') })
+  assert.deepEqual(await invoke(payload), [504, { error: 'model_timeout' }])
+  assert.equal(fetch.mock.callCount(), 6)
 })
 
 test('keeps the current case and makes no more requests in Demo Mode after a 429', async (t) => {

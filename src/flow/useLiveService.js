@@ -9,7 +9,7 @@ async function requestAI(payload, signal) {
   const abort = () => controller.abort()
   if (signal.aborted) abort()
   signal.addEventListener('abort', abort, { once: true })
-  const timer = setTimeout(abort, 18500)
+  const timer = setTimeout(abort, 30_000)
   try {
     const response = await fetch('/api/ai', {
       method: 'POST',
